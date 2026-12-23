@@ -22,7 +22,7 @@ Everything can be changed in Settings, from the menu bar icon:
 - **Sizes** of every part, with a live preview
 - **Actions** for the sliders, up to 8 buttons, and shapes you teach by drawing them three times
 - **Layouts** for single apps, and templates to start from
-- The **key** to hold, the on-screen pad, haptic taps and opening at login
+- The **key** to hold (left, right or either ⌘, among others), the on-screen pad, haptic taps and opening at login
 
 Two-finger scrolling and the other macOS gestures keep working. The built-in trackpad and a Magic Trackpad are both supported in the code; only the built-in one has been tried.
 
@@ -58,3 +58,7 @@ HoldPad has no server and never goes online. Touches are used as they happen and
 | `SelfTest.swift` | Tests with made-up finger movements |
 
 HoldPad uses private Apple frameworks (MultitouchSupport, DisplayServices, CoreBrightness, MediaRemote and login). They are not official interfaces, so a macOS update can break them, and the app can't go on the Mac App Store.
+
+## License
+
+MIT

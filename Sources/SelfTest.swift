@@ -64,6 +64,13 @@ enum SelfTest {
             check(l.allSatisfy { (0...1).contains($0) }, "volume stays within 0 and 1")
         }
 
+        print("Hold key")
+        let leftCmd: UInt64 = 0x8, rightCmd: UInt64 = 0x10, leftOpt: UInt64 = 0x20
+        check(HoldKey.eitherCommand.matches(flags: leftCmd) && HoldKey.eitherCommand.matches(flags: rightCmd), "either Command: both keys work")
+        check(!HoldKey.eitherCommand.matches(flags: leftOpt) && !HoldKey.eitherCommand.matches(flags: 0), "either Command: other keys don't")
+        check(HoldKey.rightCommand.matches(flags: rightCmd) && !HoldKey.rightCommand.matches(flags: leftCmd), "right Command only: left doesn't count")
+        check(Set(HoldKey.allCases.map(\.title)).count == 10, "every hold key is listed once")
+
         print("Sizes")
         func zone(_ x: Double, _ y: Double, _ l: PadLayout, _ s: PadSizes) -> Zone { PadGeometry(l, s).zone(at: CGPoint(x: x, y: y)) }
         var l = PadLayout(), s = PadSizes()

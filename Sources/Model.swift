@@ -274,9 +274,15 @@ struct PadShape: Codable, Equatable, Identifiable {
 
 enum HoldKey: Int, Codable, CaseIterable, Identifiable {
     case rightCommand = 54, rightOption = 61, rightShift = 60, leftOption = 58, leftControl = 59, leftCommand = 55, fn = 63
+    case eitherCommand = 1000, eitherOption = 1001, eitherShift = 1002      // not key codes: these stand for two keys
+    static let allCases: [HoldKey] = [.eitherCommand, .rightCommand, .leftCommand, .eitherOption, .rightOption, .leftOption,
+                                      .eitherShift, .rightShift, .leftControl, .fn]
     var id: Int { rawValue }
     var title: String {
         switch self {
+        case .eitherCommand: return "Either ⌘ Command"
+        case .eitherOption: return "Either ⌥ Option"
+        case .eitherShift: return "Either ⇧ Shift"
         case .rightCommand: return "Right ⌘ Command"
         case .rightOption: return "Right ⌥ Option"
         case .rightShift: return "Right ⇧ Shift"
@@ -286,8 +292,16 @@ enum HoldKey: Int, Codable, CaseIterable, Identifiable {
         case .fn: return "fn / 🌐"
         }
     }
-    /// Left/right-specific bit in the modifier flags (IOLLEvent.h NX_DEVICE…KEYMASK).
-    var deviceBit: UInt64 {
+    var keyCodes: [CGKeyCode] {
+        switch self {
+        case .eitherCommand: return [55, 54]
+        case .eitherOption: return [58, 61]
+        case .eitherShift: return [56, 60]
+        default: return [CGKeyCode(rawValue)]
+        }
+    }
+    /// Left/right-specific bits in the modifier flags (IOLLEvent.h NX_DEVICE…KEYMASK).
+    var deviceBits: UInt64 {
         switch self {
         case .leftControl: return 0x1
         case .rightShift: return 0x4
@@ -296,11 +310,15 @@ enum HoldKey: Int, Codable, CaseIterable, Identifiable {
         case .leftOption: return 0x20
         case .rightOption: return 0x40
         case .fn: return 0x800000
+        case .eitherCommand: return 0x8 | 0x10
+        case .eitherOption: return 0x20 | 0x40
+        case .eitherShift: return 0x2 | 0x4
         }
     }
+    func matches(flags: UInt64) -> Bool { flags & deviceBits != 0 }
     var isDown: Bool {
-        CGEventSource.keyState(.hidSystemState, key: CGKeyCode(rawValue))
-            || CGEventSource.flagsState(.hidSystemState).rawValue & deviceBit != 0
+        keyCodes.contains { CGEventSource.keyState(.hidSystemState, key: $0) }
+            || matches(flags: CGEventSource.flagsState(.hidSystemState).rawValue)
     }
 }
 
