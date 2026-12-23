@@ -139,7 +139,7 @@ enum SelfTest {
             w.orderOut(nil)
         }
         let store = Store(url: FileManager.default.temporaryDirectory.appendingPathComponent("holdpad-snap-\(UUID().uuidString).json"))
-        for t in 0..<3 { save(SettingsView(store: store, engine: Engine(), tab: t), "settings\(t).png", CGSize(width: 644, height: 744)) }
+        for t in 0..<3 { save(SettingsView(store: store, tab: t), "settings\(t).png", CGSize(width: 500, height: 640)) }
         let m = HUDModel(); m.zone = .right; m.level = 0.62; m.message = "Volume"; m.symbol = "speaker.wave.2.fill"
         save(PadView(model: m), "hud-slider.png", CGSize(width: 260, height: 196))
         let d = HUDModel(); d.message = "Mission Control"; d.symbol = "rectangle.3.group"

@@ -6,8 +6,9 @@ import ServiceManagement
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let engine = Engine()
     lazy var hud = HUDController(engine.hud)
-    private var item: NSStatusItem!
+    private var item: NSStatusItem?
     private var window: NSWindow?
+    private var link: LinkHost?
     private var bag: Set<AnyCancellable> = []
 
     func applicationDidFinishLaunching(_ n: Notification) {
@@ -16,10 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         TouchReader.shared.handler = { [weak self] in self?.engine.handle($0) }
         Store.shared.$config.sink { TouchReader.shared.configure(key: $0.holdKey, enabled: $0.enabled) }.store(in: &bag)
         TouchReader.shared.start()
+        link = LinkHost(engine: engine)
 
-        item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "rectangle.and.hand.point.up.left.filled", accessibilityDescription: "HoldPad")
-        let menu = NSMenu(); menu.delegate = self; item.menu = menu
+        Store.shared.$config.map(\.menuBarIcon).removeDuplicates().sink { [weak self] in self?.showIcon($0) }.store(in: &bag)
 
         let nc = NSWorkspace.shared.notificationCenter
         nc.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in
@@ -33,7 +33,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         if !UserDefaults.standard.bool(forKey: "welcomed") { UserDefaults.standard.set(true, forKey: "welcomed"); openSettings() }
     }
+    private func showIcon(_ on: Bool) {
+        if !on { if let item { NSStatusBar.system.removeStatusItem(item) }; item = nil; return }
+        guard item == nil else { return }
+        let i = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        i.button?.image = NSImage(systemSymbolName: "rectangle.and.hand.point.up.left.filled", accessibilityDescription: "HoldPad")
+        let menu = NSMenu(); menu.delegate = self; i.menu = menu
+        item = i
+    }
     func applicationWillTerminate(_ n: Notification) { engine.finish(show: false); TouchReader.shared.stop() }
+    /// Opening the app again (Spotlight, Finder) shows its settings, with or without the icon.
     func applicationShouldHandleReopen(_ s: NSApplication, hasVisibleWindows: Bool) -> Bool { openSettings(); return false }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
@@ -49,8 +58,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
     @objc func toggle() { Store.shared.config.enabled.toggle() }
     @objc func openSettings() {
+        // The page in System Settings; a window of our own only when that page is not installed.
+        let pane = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/PreferencePanes/HoldPad.prefPane")
+        if FileManager.default.fileExists(atPath: pane.path) { NSWorkspace.shared.open(pane); return }
         if window == nil {
-            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(store: .shared, engine: engine)))
+            let w = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(store: .shared).frame(width: 560, height: 700)))
             w.title = "HoldPad"; w.styleMask = [.titled, .closable, .miniaturizable]; w.isReleasedWhenClosed = false; w.center()
             window = w
         }

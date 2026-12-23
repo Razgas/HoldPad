@@ -1,19 +1,29 @@
 import SwiftUI
 import AppKit
-import ServiceManagement
 
+/// Shown inside System Settings, so it must work at that page's narrow width and in a process that is not the app.
 struct SettingsView: View {
     @ObservedObject var store: Store
-    let engine: Engine
+    @StateObject private var app = AppStatus()
     @State var tab = 0
+    private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
     var body: some View {
-        TabView(selection: $tab) {
-            PadTab(store: store).tabItem { Label("Pad", systemImage: "rectangle.and.hand.point.up.left") }.tag(0)
-            ShapesTab(store: store, engine: engine).tabItem { Label("Shapes", systemImage: "scribble") }.tag(1)
-            GeneralTab(store: store).tabItem { Label("General", systemImage: "gearshape") }.tag(2)
+        VStack(spacing: 0) {
+            Picker("", selection: $tab) { Text("Pad").tag(0); Text("Shapes").tag(1); Text("General").tag(2) }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 280).padding(.top, 12)
+            if !app.running {
+                HStack {
+                    Text("HoldPad isn't running."); Button("Start HoldPad") { app.openApp() }
+                }.padding(.top, 10)
+            }
+            switch tab {
+            case 0: PadTab(store: store)
+            case 1: ShapesTab(store: store)
+            default: GeneralTab(store: store, app: app)
+            }
         }
-        .padding(12)
-        .frame(width: 620, height: 720)
+        .scrollContentBackground(.hidden)
+        .onReceive(timer) { _ in app.refresh() }
     }
 }
 
@@ -29,12 +39,13 @@ struct ActionPicker: View {
                 ForEach(ActionKind.groups, id: \.0) { g in
                     Section(g.0) { ForEach(g.1) { Label($0.title, systemImage: $0.symbol).tag($0) } }
                 }
-            }.labelsHidden().frame(width: 210, alignment: .leading)
+            }.labelsHidden().frame(width: 190, alignment: .leading)
             switch action.kind {
             case .openApp:
                 Button(action.value.isEmpty ? "Choose…" : action.label) {
                     let p = NSOpenPanel(); p.canChooseDirectories = true; p.directoryURL = URL(fileURLWithPath: "/Applications")
-                    if p.runModal() == .OK, let u = p.url { action.value = u.path }
+                    NSApp.activate(ignoringOtherApps: true)
+                    p.begin { if $0 == .OK, let u = p.url { action.value = u.path } }
                 }
             case .openLink: TextField("https://…", text: $action.value)
             case .typeText: TextField("Text to type", text: $action.value)
@@ -62,25 +73,43 @@ struct ActionPicker: View {
 
 struct KeyRecorder: View {
     @Binding var combo: KeyCombo?
-    @State private var monitor: Any?
+    @State private var listening = false
     var body: some View {
-        Button(monitor != nil ? "Press keys…" : (combo?.label ?? "Record keys")) { monitor == nil ? listen() : stop() }
-            .onDisappear(perform: stop)
+        Button(listening ? "Press keys…" : (combo?.label ?? "Record keys")) { listening.toggle() }
+            .background { if listening { KeyCatcher(caught: record) } }
+            .onDisappear { listening = false }
     }
-    private func listen() {
-        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { e in
-            let m = e.modifierFlags.intersection([.command, .option, .control, .shift, .function, .numericPad])
-            var label = ""
-            if m.contains(.control) { label += "⌃" }; if m.contains(.option) { label += "⌥" }
-            if m.contains(.shift) { label += "⇧" }; if m.contains(.command) { label += "⌘" }
-            let names: [UInt16: String] = [36: "↩", 48: "⇥", 49: "Space", 51: "⌫", 53: "esc", 123: "←", 124: "→", 125: "↓", 126: "↑"]
-            label += names[e.keyCode] ?? (e.charactersIgnoringModifiers ?? "?").uppercased()
-            combo = KeyCombo(e.keyCode, CGEventFlags(rawValue: UInt64(m.rawValue)), label: label)
-            stop()
-            return nil
+    private func record(_ e: NSEvent) {
+        guard listening else { return }
+        let m = e.modifierFlags.intersection([.command, .option, .control, .shift, .function, .numericPad])
+        var label = ""
+        if m.contains(.control) { label += "⌃" }; if m.contains(.option) { label += "⌥" }
+        if m.contains(.shift) { label += "⇧" }; if m.contains(.command) { label += "⌘" }
+        let names: [UInt16: String] = [36: "↩", 48: "⇥", 49: "Space", 51: "⌫", 53: "esc", 123: "←", 124: "→", 125: "↓", 126: "↑"]
+        label += names[e.keyCode] ?? (e.charactersIgnoringModifiers ?? "?").uppercased()
+        combo = KeyCombo(e.keyCode, CGEventFlags(rawValue: UInt64(m.rawValue)), label: label)
+        listening = false
+    }
+}
+
+/// Takes the keyboard while it is on screen. A view that has the focus also gets the keys inside System Settings,
+/// where an event monitor may not see them.
+struct KeyCatcher: NSViewRepresentable {
+    let caught: (NSEvent) -> Void
+    final class Catcher: NSView {
+        var caught: (NSEvent) -> Void = { _ in }
+        override var acceptsFirstResponder: Bool { true }
+        override func viewDidMoveToWindow() {
+            DispatchQueue.main.async { [weak self] in guard let self else { return }; self.window?.makeFirstResponder(self) }
+        }
+        override func keyDown(with e: NSEvent) { caught(e) }
+        override func performKeyEquivalent(with e: NSEvent) -> Bool {
+            guard window?.firstResponder === self else { return false }
+            caught(e); return true
         }
     }
-    private func stop() { if let monitor { NSEvent.removeMonitor(monitor) }; monitor = nil }
+    func makeNSView(context: Context) -> Catcher { let v = Catcher(); v.caught = caught; return v }
+    func updateNSView(_ v: Catcher, context: Context) { v.caught = caught }
 }
 
 // MARK: Pad
@@ -160,7 +189,7 @@ struct PadTab: View {
     private func size(_ t: String, _ k: WritableKeyPath<PadSizes, Double>, _ range: ClosedRange<Double>, on: Bool) -> some View {
         LabeledContent(t) {
             HStack {
-                Slider(value: Binding(get: { store.config.sizes[keyPath: k] }, set: { store.config.sizes[keyPath: k] = $0 }), in: range).frame(width: 220)
+                Slider(value: Binding(get: { store.config.sizes[keyPath: k] }, set: { store.config.sizes[keyPath: k] = $0 }), in: range).frame(width: 180)
                 Text("\(Int((store.config.sizes[keyPath: k] * 100).rounded()))%").monospacedDigit().foregroundStyle(.secondary).frame(width: 40, alignment: .trailing)
             }
         }.disabled(!on)
@@ -189,9 +218,11 @@ struct ShapeThumb: View {
 
 struct ShapesTab: View {
     @ObservedObject var store: Store
-    let engine: Engine
     @State private var teaching = false
     var body: some View {
+        if teaching { TeachView(store: store) { teaching = false } } else { list }
+    }
+    private var list: some View {
         Form {
             Section("Hold the key, then draw with one finger in the middle of the trackpad") {
                 ForEach(store.config.shapes) { shape in
@@ -208,7 +239,6 @@ struct ShapesTab: View {
             }
         }
         .formStyle(.grouped)
-        .sheet(isPresented: $teaching) { TeachSheet(store: store, engine: engine) }
     }
     private func bind<T>(_ s: PadShape, _ k: WritableKeyPath<PadShape, T>) -> Binding<T> {
         Binding(get: { (store.config.shapes.first { $0.id == s.id } ?? s)[keyPath: k] },
@@ -216,10 +246,11 @@ struct ShapesTab: View {
     }
 }
 
-struct TeachSheet: View {
+struct TeachView: View {
     @ObservedObject var store: Store
-    let engine: Engine
-    @Environment(\.dismiss) private var dismiss
+    let dismiss: () -> Void
+    @State private var token: NSObjectProtocol?
+    private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
     @State private var samples: [[CGPoint]] = []
     @State private var note = ""
     @State private var name = ""
@@ -246,9 +277,20 @@ struct TeachSheet: View {
                 }.keyboardShortcut(.defaultAction).disabled(samples.count < 3)
             }
         }
-        .padding(20).frame(width: 440)
-        .onAppear { engine.teach = add }
-        .onDisappear { engine.teach = nil }
+        .padding(20).frame(maxWidth: 440)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onAppear {
+            token = AppLink.on("stroke") { i in
+                guard let x = i["x"] as? [Double], let y = i["y"] as? [Double], x.count == y.count else { return }
+                add(zip(x, y).map { CGPoint(x: $0, y: $1) })
+            }
+            AppLink.post("teach", ["on": true])
+        }
+        .onReceive(timer) { _ in AppLink.post("teach", ["on": true]) }
+        .onDisappear {
+            if let token { DistributedNotificationCenter.default().removeObserver(token) }
+            AppLink.post("teach", ["on": false])
+        }
     }
     private func add(_ stroke: [CGPoint]) {
         guard samples.count < 3 else { return }
@@ -265,10 +307,7 @@ struct TeachSheet: View {
 
 struct GeneralTab: View {
     @ObservedObject var store: Store
-    @State private var granted = Permission.granted
-    @State private var login = SMAppService.mainApp.status == .enabled
-    @State private var loginError = ""
-    private let timer = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+    @ObservedObject var app: AppStatus
     var body: some View {
         Form {
             Section {
@@ -277,23 +316,23 @@ struct GeneralTab: View {
                 Picker("Show the pad", selection: $store.config.hud) { ForEach(HUDPlace.allCases) { Text($0.title).tag($0) } }
                 Toggle("Tap back on each step", isOn: $store.config.haptics)
                 LabeledContent("Slider speed") { Slider(value: $store.config.sensitivity, in: 0.4...2) }
-                Toggle("Open at login", isOn: Binding(get: { login }, set: { on in
-                    do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; loginError = "" }
-                    catch { loginError = error.localizedDescription }
-                    login = SMAppService.mainApp.status == .enabled
-                }))
-                if !loginError.isEmpty { Text(loginError).foregroundStyle(.orange) }
+                Toggle("Open at login", isOn: Binding(get: { app.login }, set: { AppLink.post("login", ["on": $0]) })).disabled(!app.running)
+                Toggle(isOn: $store.config.menuBarIcon) {
+                    Text("Show icon in the menu bar")
+                    Text("These settings stay here in System Settings.")
+                }
+                if !app.loginError.isEmpty { Text(app.loginError).foregroundStyle(.orange) }
                 if let p = store.loadProblem { Text(p).foregroundStyle(.orange) }
             }
             Section("Permission (optional)") {
-                Label(granted ? "Keyboard actions are allowed" : "Keyboard actions are off", systemImage: granted ? "checkmark.circle.fill" : "keyboard")
-                    .foregroundStyle(granted ? .green : .primary)
+                Label(app.granted ? "Keyboard actions are allowed" : "Keyboard actions are off", systemImage: app.granted ? "checkmark.circle.fill" : "keyboard")
+                    .foregroundStyle(app.granted ? .green : .primary)
                 Text("Music, volume, brightness, Mission Control, lock and opening things work without it. Copy, paste, tabs, zoom, scroll and your own keyboard shortcuts press keys for you, and macOS only allows that with System & App Protection Override. That permission is very broad: an app that has it can control the whole Mac. HoldPad never goes online.")
                     .font(.callout).foregroundStyle(.secondary)
                 Button("Open Privacy & Security") { Permission.openSettings() }
             }
+            Section { Button("Quit HoldPad") { AppLink.post("quit") }.disabled(!app.running) }
         }
         .formStyle(.grouped)
-        .onReceive(timer) { _ in granted = Permission.granted }
     }
 }

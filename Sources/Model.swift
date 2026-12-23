@@ -335,6 +335,7 @@ struct Config: Codable, Equatable {
     var holdKey: HoldKey = .rightCommand
     var hud: HUDPlace = .bottom
     var haptics = true
+    var menuBarIcon = true
     var sensitivity = 1.0
     var sizes = PadSizes()
     var layout = PadLayout()
@@ -369,6 +370,7 @@ extension Config {
         holdKey = try c.decodeIfPresent(HoldKey.self, forKey: .holdKey) ?? holdKey
         hud = try c.decodeIfPresent(HUDPlace.self, forKey: .hud) ?? hud
         haptics = try c.decodeIfPresent(Bool.self, forKey: .haptics) ?? haptics
+        menuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .menuBarIcon) ?? menuBarIcon
         sensitivity = try c.decodeIfPresent(Double.self, forKey: .sensitivity) ?? sensitivity
         sizes = try c.decodeIfPresent(PadSizes.self, forKey: .sizes) ?? sizes
         layout = try c.decodeIfPresent(PadLayout.self, forKey: .layout) ?? layout
@@ -379,14 +381,17 @@ extension Config {
 
 final class Store: ObservableObject {
     static let shared = Store()
-    @Published var config: Config { didSet { if config != oldValue { save() } } }
+    @Published var config: Config { didSet { if config != oldValue && !reloading { save() } } }
     let url: URL
     private(set) var loadProblem: String?
+    private var reloading = false
+    private var token: NSObjectProtocol?
 
     init(url: URL? = nil) {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         self.url = url ?? base.appendingPathComponent("HoldPad/config.json")
         config = Config()
+        if url == nil { token = AppLink.on("config") { [weak self] i in if i["pid"] as? Int != Int(getpid()) { self?.reload() } } }
         guard let data = try? Data(contentsOf: self.url) else { return }
         do { config = try JSONDecoder().decode(Config.self, from: data) }
         catch {
@@ -398,11 +403,18 @@ final class Store: ObservableObject {
         }
     }
 
+    /// The app and its page in System Settings both edit the file; each takes over what the other saved.
+    private func reload() {
+        guard let data = try? Data(contentsOf: url), let new = try? JSONDecoder().decode(Config.self, from: data), new != config else { return }
+        reloading = true; config = new; reloading = false
+    }
+
     private func save() {
         do {
             try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
             try e.encode(config).write(to: url, options: .atomic)
+            if token != nil { AppLink.post("config", ["pid": Int(getpid())]) }
         } catch { NSLog("HoldPad: could not save settings: %@", "\(error)") }
     }
 }

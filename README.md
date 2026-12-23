@@ -17,7 +17,8 @@ Hold **right ⌘** and touch the trackpad with one finger:
 | Middle, draw V | Show desktop |
 | Middle, draw ^ | Windows of the current app |
 
-Everything can be changed in Settings, from the menu bar icon:
+Everything can be changed in Settings. They are in **System Settings ▸ HoldPad**, at the bottom of the sidebar; the menu bar icon and opening HoldPad again also lead there. The menu bar icon can be turned off under General.
+
 
 - **Sizes** of every part, with a live preview
 - **Actions** for the sliders, up to 8 buttons, and shapes you teach by drawing them three times
@@ -32,7 +33,7 @@ Requires an Apple silicon Mac with macOS 14 or later and the Xcode Command Line 
 
 ```sh
 ./build.sh            # builds build/HoldPad.app and runs the self-tests
-./build.sh install    # also copies it to ~/Applications and opens it
+./build.sh install    # also copies it to ~/Applications, adds it to System Settings and opens it
 ```
 
 `build.sh` signs with your "Apple Development" certificate if you have one, otherwise ad hoc. A certificate puts your name or email in the built app, so don't share an app built that way.
@@ -55,6 +56,8 @@ HoldPad has no server and never goes online. Touches are used as they happen and
 | `Model.swift` | Actions, layouts, sizes and saved settings |
 | `System.swift` | Volume, brightness, media and the other actions |
 | `HUD.swift`, `Settings.swift` | The on-screen pad and the settings window |
+| `Pane/SettingsPane.swift` | HoldPad's page in System Settings |
+| `Link.swift` | Messages between that page and the app |
 | `SelfTest.swift` | Tests with made-up finger movements |
 
 HoldPad uses private Apple frameworks (MultitouchSupport, DisplayServices, CoreBrightness, MediaRemote and login). They are not official interfaces, so a macOS update can break them, and the app can't go on the Mac App Store.
